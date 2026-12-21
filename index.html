@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Helping Sora</title>
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Help Sora"><meta name="theme-color" content="#1d2230">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.svg">
+<style>
+:root{--bg:#f6f7fb;--card:#fff;--ink:#1d2230;--mut:#6b7385;--acc:#2f6fed;--ok:#1f9d55}
+*{box-sizing:border-box}body{margin:0;font:16px/1.45 -apple-system,system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{position:sticky;top:0;background:var(--ink);color:#fff;padding:12px 16px;padding-top:max(12px,env(safe-area-inset-top));display:flex;justify-content:space-between;align-items:center;z-index:2}
+main{max-width:640px;margin:0 auto;padding:12px}.card{background:var(--card);border-radius:14px;padding:14px;margin:0 0 12px;box-shadow:0 1px 3px #0001}
+.mut{color:var(--mut);font-size:14px}h2{font-size:18px;margin:0 0 8px}
+button,.btn{display:inline-block;border:0;border-radius:10px;padding:11px 14px;margin:4px 4px 0 0;font:inherit;font-weight:600;background:var(--acc);color:#fff;text-decoration:none;cursor:pointer}
+button.sec{background:#e8ecf5;color:var(--ink)}button.ok{background:var(--ok)}button.link{background:none;color:#cfd6e6;padding:4px;font-weight:400}
+.tabs{display:flex;gap:6px;margin-bottom:12px}.tabs button{flex:1;background:#e8ecf5;color:var(--ink)}.tabs button.on{background:var(--acc);color:#fff}
+textarea{width:100%;min-height:150px;font:15px/1.4 inherit;border:1px solid #ccd;border-radius:10px;padding:10px}
+input{font:inherit;padding:10px;border:1px solid #ccd;border-radius:10px;width:100%;margin:4px 0}
+.stat{display:flex;gap:8px;flex-wrap:wrap}.stat div{flex:1;min-width:80px;background:#eef3ff;border-radius:10px;padding:8px;text-align:center}.stat b{display:block;font-size:22px}
+.pill{font-size:12px;padding:2px 8px;border-radius:99px;background:#e8ecf5;margin-left:6px}.hide{display:none}
+pre{white-space:pre-wrap;background:#f3f4f8;padding:10px;border-radius:10px;font:14px/1.45 inherit}
+</style></head><body>
+<header><b>🤝 Helping Sora</b><span><span id="who" class="mut" style="color:#cfd6e6"></span><button class="link hide" id="out" onclick="logout()">Sign out</button></span></header>
+<main>
+<div id="login" class="card hide"><h2>Sign in</h2><p class="mut">Use the email and password Sora gave you.</p>
+ <input id="em" type="email" autocomplete="username" placeholder="you@example.com"><input id="pw" type="password" autocomplete="current-password" placeholder="Password">
+ <button onclick="login()">Sign in</button><p id="lmsg" class="mut"></p></div>
+<div id="app" class="hide">
+ <div class="tabs"><button id="t-dm" class="on" onclick="tab('dm')">Windsor · DMs</button><button id="t-visit" onclick="tab('visit')">Rosenheim · Visits</button></div>
+ <section id="s-dm">
+  <div class="card"><div class="stat"><div><b id="n-today">–</b>sent today</div><div><b id="n-total">–</b>sent total</div><div><b id="n-left">–</b>to do</div></div>
+   <p class="mut">Send from <b>your own</b> Facebook account. Each message already starts with a line saying you're Sora's friend. Please send at most <span id="cap">25</span> a day so Facebook doesn't block you, and only in Windsor daytime (9:00–20:00 there = 15:00–02:00 in Germany).</p></div>
+  <div id="cur" class="card hide"></div><div id="list"></div>
+ </section>
+ <section id="s-visit" class="hide">
+  <div class="card"><h2>Rosenheim — visit in person</h2>
+   <p class="mut"><b>No DMs or emails to German shops</b> (German law, UWG §7: ads by message need the shop's consent first). Visit, show a sample website on your phone, and note what happened. Shops without a website come first.</p>
+   <div id="vstat" class="stat"></div>
+   <details><summary><b>What to say (German)</b></summary><pre id="pitch"></pre><p class="mut" id="pnote"></p></details>
+   <input id="vq" placeholder="Search name or street" oninput="drawVisits()"></div>
+  <div id="vlist"></div>
+ </section>
+ <p class="mut" id="sync"></p>
+</div>
+</main>
+<script type="module">
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+// 公開してよい鍵（publishable）。データはログインした友達の分だけ見える（Supabase の行の権限で守っている）。
+const sb = createClient('https://ggonrzyuntrzrjthufwa.supabase.co', 'sb_publishable_MAYToIMjaBm4Sh2on5V-YQ_WHnKJU0A');
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let ME = null, DM = [], VIS = [], INFO = {};
+function show(on){ $('#login').classList.toggle('hide', on); $('#app').classList.toggle('hide', !on); $('#out').classList.toggle('hide', !on); }
+window.login = async () => {
+  $('#lmsg').textContent = '…';
+  const { error } = await sb.auth.signInWithPassword({ email: $('#em').value.trim(), password: $('#pw').value });
+  if (error) { $('#lmsg').textContent = 'Could not sign in: ' + error.message; return; }
+  start();
+};
+window.logout = async () => { await sb.auth.signOut(); show(false); };
+async function start(){
+  const { data } = await sb.auth.getSession();
+  if (!data.session) { show(false); return; }
+  const { data: me } = await sb.from('hx_helpers').select('email,name').maybeSingle();
+  if (!me) { show(false); $('#lmsg').textContent = 'This account is not active. Ask Sora.'; return; }
+  ME = me; $('#who').textContent = me.name; show(true);
+  const { data: info } = await sb.from('hx_meta').select('v').eq('k', 'info').maybeSingle();
+  INFO = (info && info.v) || {};
+  if (INFO.cap) $('#cap').textContent = INFO.cap;
+  $('#sync').textContent = INFO.synced_at ? 'Last update from Sora\'s PC: ' + new Date(INFO.synced_at).toLocaleString() : '';
+  loadDM();
+}
+window.tab = t => { for (const x of ['dm','visit']) { $('#s-'+x).classList.toggle('hide', x !== t); $('#t-'+x).classList.toggle('on', x === t); } t === 'visit' ? loadVisits() : loadDM(); };
+async function loadDM(){
+  const { data, error } = await sb.from('hx_dm').select('id,shop,town,url,message,status,done_at').order('id');
+  if (error) { $('#list').innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
+  DM = data || [];
+  const day = new Date(Date.now() - 24*3600e3).toISOString();
+  const sent = DM.filter(d => d.status === 'sent');
+  $('#n-today').textContent = sent.filter(d => (d.done_at || '') >= day).length;
+  $('#n-total').textContent = sent.length;
+  const todo = DM.filter(d => d.status === 'todo');
+  $('#n-left').textContent = todo.length;
+  $('#list').innerHTML = todo.map(d => `<div class="card"><b>${esc(d.shop)}</b><span class="pill">${esc(d.town)}</span>
+    <div class="mut" style="margin-top:6px">${esc(d.message.slice(0,150))}…</div><button onclick="openIt(${d.id})">Open & send</button></div>`).join('')
+    || '<div class="card mut">Nothing to send right now. Thanks! 🙌 New ones come when Sora\'s PC is on.</div>';
+}
+window.openIt = id => {
+  const d = DM.find(x => x.id === id); if (!d) return;
+  $('#cur').classList.remove('hide');
+  $('#cur').innerHTML = `<h2>${esc(d.shop)}</h2><p class="mut">1. Copy  2. Open their Messenger and paste  3. Come back and tap the result.</p>
+   <textarea id="msg">${esc(d.message)}</textarea><button onclick="copyMsg(this)">1. Copy message</button><a class="btn" href="${esc(d.url)}" target="_blank" rel="noopener">2. Open Messenger</a>
+   <div style="margin-top:10px"><button class="ok" onclick="markIt(${id},'sent')">3. Sent ✅</button><button class="sec" onclick="markIt(${id},'failed')">Couldn't send</button><button class="sec" onclick="markIt(${id},'skipped')">Skip</button></div>`;
+  $('#cur').scrollIntoView({ behavior: 'smooth' });
+};
+window.copyMsg = btn => {
+  const t = $('#msg').value;
+  const ok = () => btn.textContent = 'Copied ✅';
+  if (navigator.clipboard) navigator.clipboard.writeText(t).then(ok, fb); else fb();
+  function fb(){ const a = $('#msg'); a.focus(); a.select(); a.setSelectionRange(0, t.length); try { document.execCommand('copy'); ok(); } catch (e) { btn.textContent = 'Long-press the text to copy'; } }
+};
+window.markIt = async (id, status) => {
+  const { error } = await sb.from('hx_dm').update({ status, done_at: new Date().toISOString(), synced: false }).eq('id', id);
+  if (error) { alert(error.message); return; }
+  $('#cur').classList.add('hide'); loadDM();
+};
+const L = { new: 'not yet', visited: 'visited', interested: 'interested ⭐', no: 'not interested', closed: 'closed / gone' };
+async function loadVisits(){
+  $('#pitch').textContent = (INFO.pitch || '').replace('{name}', ME ? ME.name : '');
+  $('#pnote').textContent = '';
+  let all = [], from = 0;
+  for (;;) {
+    const { data, error } = await sb.from('hx_visits').select('*').order('website').order('name').range(from, from + 999);
+    if (error) { $('#vlist').innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
+    all = all.concat(data); if (data.length < 1000) break; from += 1000;
+  }
+  VIS = all.sort((a, b) => (a.website ? 1 : 0) - (b.website ? 1 : 0) || (a.status === 'interested' ? -1 : 0) - (b.status === 'interested' ? -1 : 0));
+  const c = s => VIS.filter(v => v.status === s).length;
+  $('#vstat').innerHTML = `<div><b>${VIS.length}</b>shops</div><div><b>${VIS.filter(v => !v.website).length}</b>no website</div><div><b>${c('visited') + c('interested') + c('no')}</b>visited</div><div><b>${c('interested')}</b>interested</div>`;
+  drawVisits();
+}
+window.drawVisits = () => {
+  const q = ($('#vq').value || '').toLowerCase();
+  const list = VIS.filter(v => !q || (v.name + ' ' + v.address).toLowerCase().includes(q)).slice(0, 80);
+  $('#vlist').innerHTML = list.map(v => `<div class="card"><b>${esc(v.name)}</b><span class="pill">${esc(v.category)}</span><span class="pill">${esc(L[v.status] || v.status)}</span>${v.website ? '' : '<span class="pill">no website</span>'}
+    <div class="mut">${esc(v.address || '(no address on the map)')}${v.hours ? ' · ' + esc(v.hours) : ''}</div>${v.note ? `<div class="mut">📝 ${esc(v.note)}</div>` : ''}
+    ${v.map ? `<a class="btn" href="${esc(v.map)}" target="_blank" rel="noopener">Map</a>` : ''}
+    <button class="sec" onclick="visit(${v.id},'visited')">Visited</button><button class="ok" onclick="visit(${v.id},'interested')">Interested ⭐</button><button class="sec" onclick="visit(${v.id},'no')">Not interested</button><button class="sec" onclick="visit(${v.id},'closed')">Closed</button></div>`).join('')
+    || '<div class="card mut">No shops yet. They come when Sora\'s PC syncs.</div>';
+};
+window.visit = async (id, status) => {
+  const note = status === 'interested' ? (prompt('Short note (who to talk to, when to come back). Only what they told you.') || '') : '';
+  const { error } = await sb.from('hx_visits').update({ status, note, updated_by: ME.name, updated_at: new Date().toISOString(), synced: false }).eq('id', id);
+  if (error) { alert(error.message); return; }
+  const v = VIS.find(x => x.id === id); if (v) { v.status = status; v.note = note; }
+  drawVisits();
+};
+start();
+</script></body></html>
