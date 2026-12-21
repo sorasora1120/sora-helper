@@ -29,7 +29,7 @@ pre{white-space:pre-wrap;background:#f3f4f8;padding:10px;border-radius:10px;font
   <div class="card"><div class="stat"><div><b id="n-today">–</b>sent today</div><div><b id="n-total">–</b>sent total</div><div><b id="n-left">–</b>to do</div><div><b id="n-pool">–</b>waiting</div></div>
    <p id="dmsg" class="mut"></p>
    <button id="startbtn" onclick="startRun()">▶ Start sending</button> <button class="sec" onclick="getMore(true)">Get more</button>
-   <p class="mut">Send from <b>your own</b> Facebook account. Each message starts with a line saying you're Sora's friend. Max <span id="cap">25</span> a day so Facebook doesn't block you, only in Windsor daytime (9:00–20:00 there = 15:00–02:00 in Germany). Works even when Sora's PC is off.</p></div>
+   <p class="mut">Send from <b>your own</b> Facebook account. Each message says you're sending it for your friend Sora. Max <span id="cap">25</span> a day so Facebook doesn't block you, only in Windsor daytime (9:00–20:00 there = 15:00–02:00 in Germany). Works even when Sora's PC is off.</p></div>
   <div id="cur" class="card hide"></div><div id="list"></div>
  </section>
  <section id="s-visit" class="hide">
@@ -72,8 +72,14 @@ async function start(){
   loadDM();
 }
 window.tab = t => { for (const x of ['dm','visit']) { $('#s-'+x).classList.toggle('hide', x !== t); $('#t-'+x).classList.toggle('on', x === t); } t === 'visit' ? loadVisits() : loadDM(); };
-const intro = () => `Hi! I'm ${ME.name}, a friend of Sora's. Sora asked me to pass this message on 🙂\n\n`;
-const full = d => d.message.startsWith("Hi! I'm") ? d.message : intro() + d.message;
+const nm = () => ME.name.charAt(0).toUpperCase() + ME.name.slice(1);
+const full = d => {
+  const m = d.message;
+  if (/messaging for my friend Sora/.test(m.slice(0, 200))) return m;
+  const who = `I'm ${nm()}, messaging for my friend Sora.`;
+  const g = m.match(/^((?:Hi|Hello|Hey)(?: there)?,?[^!\n]{0,80}!)\s*/);
+  return g ? `${g[1]} ${who} ${m.slice(g[0].length)}` : `Hi! ${who}\n\n${m}`;
+};
 function windsorHour(){ return +new Date().toLocaleString('en-US', { timeZone: 'America/Toronto', hour: 'numeric', hour12: false }) % 24; }
 window.getMore = async (manual) => {
   const { data, error } = await sb.rpc('hx_claim');
