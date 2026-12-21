@@ -1,2 +1,2 @@
-{"name":"Helping Sora","short_name":"Help Sora","start_url":"./","display":"standalone","background_color":"#f6f7fb","theme_color":"#1d2230",
+{"name": "Outreach","short_name": "Outreach","start_url":"./","display":"standalone","background_color":"#f6f7fb","theme_color":"#1d2230",
  "icons":[{"src":"icon.svg","sizes":"any","type":"image/svg+xml"}]}
