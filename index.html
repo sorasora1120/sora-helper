@@ -26,8 +26,10 @@ pre{white-space:pre-wrap;background:#f3f4f8;padding:10px;border-radius:10px;font
 <div id="app" class="hide">
  <div class="tabs"><button id="t-dm" class="on" onclick="tab('dm')">Windsor · DMs</button><button id="t-visit" onclick="tab('visit')">Rosenheim · Visits</button></div>
  <section id="s-dm">
-  <div class="card"><div class="stat"><div><b id="n-today">–</b>sent today</div><div><b id="n-total">–</b>sent total</div><div><b id="n-left">–</b>to do</div></div>
-   <p class="mut">Send from <b>your own</b> Facebook account. Each message already starts with a line saying you're Sora's friend. Please send at most <span id="cap">25</span> a day so Facebook doesn't block you, and only in Windsor daytime (9:00–20:00 there = 15:00–02:00 in Germany).</p></div>
+  <div class="card"><div class="stat"><div><b id="n-today">–</b>sent today</div><div><b id="n-total">–</b>sent total</div><div><b id="n-left">–</b>to do</div><div><b id="n-pool">–</b>waiting</div></div>
+   <p id="dmsg" class="mut"></p>
+   <button id="startbtn" onclick="startRun()">▶ Start sending</button> <button class="sec" onclick="getMore(true)">Get more</button>
+   <p class="mut">Send from <b>your own</b> Facebook account. Each message starts with a line saying you're Sora's friend. Max <span id="cap">25</span> a day so Facebook doesn't block you, only in Windsor daytime (9:00–20:00 there = 15:00–02:00 in Germany). Works even when Sora's PC is off.</p></div>
   <div id="cur" class="card hide"></div><div id="list"></div>
  </section>
  <section id="s-visit" class="hide">
@@ -62,6 +64,7 @@ async function start(){
   const { data: me } = await sb.from('hx_helpers').select('email,name').maybeSingle();
   if (!me) { show(false); $('#lmsg').textContent = 'This account is not active. Ask Sora.'; return; }
   ME = me; $('#who').textContent = me.name; show(true);
+  await sb.rpc('hx_claim').then(r => { if (r.data === -1) $('#dmsg').textContent = '🌙 Outside Windsor daytime (9:00–20:00 Windsor). New messages unlock then.'; });
   const { data: info } = await sb.from('hx_meta').select('v').eq('k', 'info').maybeSingle();
   INFO = (info && info.v) || {};
   if (INFO.cap) $('#cap').textContent = INFO.cap;
@@ -69,38 +72,62 @@ async function start(){
   loadDM();
 }
 window.tab = t => { for (const x of ['dm','visit']) { $('#s-'+x).classList.toggle('hide', x !== t); $('#t-'+x).classList.toggle('on', x === t); } t === 'visit' ? loadVisits() : loadDM(); };
+const intro = () => `Hi! I'm ${ME.name}, a friend of Sora's. Sora asked me to pass this message on 🙂\n\n`;
+const full = d => d.message.startsWith("Hi! I'm") ? d.message : intro() + d.message;
+function windsorHour(){ return +new Date().toLocaleString('en-US', { timeZone: 'America/Toronto', hour: 'numeric', hour12: false }) % 24; }
+window.getMore = async (manual) => {
+  const { data, error } = await sb.rpc('hx_claim');
+  if (error) { $('#dmsg').textContent = 'Could not get more: ' + error.message; return; }
+  if (data === -1) $('#dmsg').textContent = '🌙 Outside Windsor daytime (9:00–20:00 Windsor). New messages unlock then.';
+  else if (manual && data === 0) $('#dmsg').textContent = 'You already have your messages for today (or none are waiting). 🙌';
+  else $('#dmsg').textContent = '';
+  await loadDM();
+};
 async function loadDM(){
   const { data, error } = await sb.from('hx_dm').select('id,shop,town,url,message,status,done_at').order('id');
   if (error) { $('#list').innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
   DM = data || [];
+  const { data: pool } = await sb.rpc('hx_pool');
+  $('#n-pool').textContent = pool ?? '–';
   const day = new Date(Date.now() - 24*3600e3).toISOString();
   const sent = DM.filter(d => d.status === 'sent');
   $('#n-today').textContent = sent.filter(d => (d.done_at || '') >= day).length;
   $('#n-total').textContent = sent.length;
   const todo = DM.filter(d => d.status === 'todo');
   $('#n-left').textContent = todo.length;
+  $('#startbtn').classList.toggle('hide', !todo.length);
   $('#list').innerHTML = todo.map(d => `<div class="card"><b>${esc(d.shop)}</b><span class="pill">${esc(d.town)}</span>
-    <div class="mut" style="margin-top:6px">${esc(d.message.slice(0,150))}…</div><button onclick="openIt(${d.id})">Open & send</button></div>`).join('')
-    || '<div class="card mut">Nothing to send right now. Thanks! 🙌 New ones come when Sora\'s PC is on.</div>';
+    <div class="mut" style="margin-top:6px">${esc(d.message.slice(0,140))}…</div><button class="sec" onclick="openIt(${d.id})">Open</button></div>`).join('')
+    || `<div class="card mut">Nothing to send right now. ${windsorHour() >= 9 && windsorHour() < 20 ? 'Tap “Get more”.' : 'New ones unlock in Windsor daytime.'} 🙌</div>`;
 }
+window.startRun = () => { const t = DM.find(d => d.status === 'todo'); if (t) openIt(t.id); };
 window.openIt = id => {
   const d = DM.find(x => x.id === id); if (!d) return;
+  const left = DM.filter(x => x.status === 'todo').length;
   $('#cur').classList.remove('hide');
-  $('#cur').innerHTML = `<h2>${esc(d.shop)}</h2><p class="mut">1. Copy  2. Open their Messenger and paste  3. Come back and tap the result.</p>
-   <textarea id="msg">${esc(d.message)}</textarea><button onclick="copyMsg(this)">1. Copy message</button><a class="btn" href="${esc(d.url)}" target="_blank" rel="noopener">2. Open Messenger</a>
-   <div style="margin-top:10px"><button class="ok" onclick="markIt(${id},'sent')">3. Sent ✅</button><button class="sec" onclick="markIt(${id},'failed')">Couldn't send</button><button class="sec" onclick="markIt(${id},'skipped')">Skip</button></div>`;
+  $('#cur').innerHTML = `<div class="mut">${left} left</div><h2>${esc(d.shop)} <span class="pill">${esc(d.town)}</span></h2>
+   <textarea id="msg">${esc(full(d))}</textarea>
+   <a class="btn" style="display:block;text-align:center;font-size:18px;padding:14px" href="${esc(d.url)}" target="_blank" rel="noopener" onclick="copyMsg()">1. Copy & open Messenger</a>
+   <p class="mut">Paste in Messenger, send, then come back:</p>
+   <button class="ok" style="width:100%;font-size:18px;padding:14px" onclick="markIt(${id},'sent')">2. Sent ✅ → next shop</button>
+   <div><button class="sec" onclick="markIt(${id},'failed')">Couldn't send</button><button class="sec" onclick="markIt(${id},'skipped')">Skip</button><button class="sec" onclick="closeCur()">Stop for now</button></div>
+   <p id="cpm" class="mut"></p>`;
   $('#cur').scrollIntoView({ behavior: 'smooth' });
 };
-window.copyMsg = btn => {
-  const t = $('#msg').value;
-  const ok = () => btn.textContent = 'Copied ✅';
-  if (navigator.clipboard) navigator.clipboard.writeText(t).then(ok, fb); else fb();
-  function fb(){ const a = $('#msg'); a.focus(); a.select(); a.setSelectionRange(0, t.length); try { document.execCommand('copy'); ok(); } catch (e) { btn.textContent = 'Long-press the text to copy'; } }
+window.closeCur = () => $('#cur').classList.add('hide');
+window.copyMsg = () => {
+  const a = $('#msg'), t = a.value;
+  try { a.focus(); a.select(); a.setSelectionRange(0, t.length); document.execCommand('copy'); } catch (e) {}
+  if (navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {});
+  a.blur(); $('#cpm').textContent = 'Copied ✅ — paste it in Messenger.';
 };
 window.markIt = async (id, status) => {
   const { error } = await sb.from('hx_dm').update({ status, done_at: new Date().toISOString(), synced: false }).eq('id', id);
   if (error) { alert(error.message); return; }
-  $('#cur').classList.add('hide'); loadDM();
+  const d = DM.find(x => x.id === id); if (d) d.status = status;
+  await loadDM();
+  const next = DM.find(x => x.status === 'todo');
+  if (next) openIt(next.id); else { closeCur(); await getMore(false); }
 };
 const L = { new: 'not yet', visited: 'visited', interested: 'interested ⭐', no: 'not interested', closed: 'closed / gone' };
 async function loadVisits(){
