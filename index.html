@@ -31,7 +31,7 @@ pre{white-space:pre-wrap;background:#f3f4f8;padding:10px;border-radius:10px;font
   <div class="card"><div class="stat"><div><b id="n-today">–</b>sent today</div><div><b id="n-total">–</b>sent total</div><div><b id="n-left">–</b>to do</div><div><b id="n-pool">–</b>waiting</div></div>
    <p id="dmsg" class="mut"></p>
    <button id="startbtn" onclick="startRun()">▶ Start sending</button> <button class="sec" onclick="getMore(true)">Get more</button>
-   <p class="mut"><b>How it works:</b> first just say hi and ask one easy question — <b>no selling</b>. When they reply, paste the reply in <b>Chats</b> and the app gives you the next message. Send from <b>your own</b> Facebook. Max <span id="cap">25</span> new shops a day so Facebook doesn't block you. Works even when Sora's PC is off.</p></div>
+   <p class="mut"><b>How it works:</b> say you work with Sora and offer a <b>free sample website</b> — short and honest. When they reply, paste the reply in <b>Chats</b> and the app gives you the next message. Send from <b>your own</b> Facebook. Max <span id="cap">25</span> new shops a day so Facebook doesn't block you. Works even when Sora's PC is off.</p></div>
   <div id="cur" class="card hide"></div><div id="list"></div>
   </div>
   <div id="chatbox" class="hide"><div id="chat1" class="card hide"></div><div id="chats"></div></div>
@@ -47,6 +47,11 @@ pre{white-space:pre-wrap;background:#f3f4f8;padding:10px;border-radius:10px;font
  <p class="mut" id="sync"></p>
 </div>
 </main>
+<script>
+// 古いページがスマホに残らないように、新しい版があれば自動で読み直す
+(function(){var V="2026-12-23a";window.APPV=V;fetch(location.pathname+"?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.text()}).then(function(t){var m=t.match(/APPV-([0-9a-z-]+)/);if(m&&m[1]!==V&&!/[?&]v=/.test(location.search)){location.replace(location.pathname+"?v="+m[1])}}).catch(function(){})})();
+</script>
+<!-- APPV-2026-12-23a -->
 <script type="module">
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 // 公開してよい鍵（publishable）。データはログインした友達の分だけ見える（Supabase の行の権限で守っている）。
@@ -80,29 +85,30 @@ const nm = () => ME.name.charAt(0).toUpperCase() + ME.name.slice(1);
 const hsh = t => { let h = 0; for (const c of t) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 const sn = d => (d.shop || '').split(/\s[-–|·(]\s?|,\s/)[0].trim() || d.shop;
 const pk = (arr, d, salt) => arr[hsh((d.shop || '') + (salt || '')) % arr.length];
-// 最初の文：あいさつ＋答えやすい質問1つ（売り込みなし）。お店ごとに言い回しを変える
+// 最初の文：正直に「Sora と一緒にやっている・Sora はWebサイトを作れる」＋無料サンプル＋答えやすい質問1つ。短く。
+// 売り込みを含むのでカナダの法律（CASL）のため、最後に1行だけ連絡先と「no で止める」をつける
+const SIG = () => INFO.sig ? `\n${INFO.sig}` : '';
 const OPEN = [
-  d => `Hey! I'm ${nm()}. My friend Sora, a student from Japan, has been getting to know small shops in Windsor and ${sn(d)} came up. Looks really cool! How long have you been open?`,
-  d => `Hi! I'm ${nm()}, saying hi for my friend Sora (a Japanese student who loves local Windsor spots). Just found ${sn(d)}. How long have you guys been around?`,
-  d => `Hey there! I'm ${nm()}. My friend Sora is a student from Japan who's into local businesses in Windsor, and ${sn(d)} caught our eye. Have you been open long?`
+  d => `Hi! I'm ${nm()}, I work with my friend Sora, a student in Windsor who builds websites for local shops. Sora would love to make a free sample homepage for ${sn(d)}. Want to see one? If not, just say no and we won't message again 🙂`,
+  d => `Hey! ${nm()} here. My friend Sora and I help local Windsor shops get online, and Sora builds the websites. We'd love to make ${sn(d)} a free sample homepage, no strings attached. Interested? A simple "no" is totally fine too.`,
+  d => `Hi there! I'm ${nm()}, teaming up with my friend Sora (a student web designer in Windsor). We're making free sample websites for a few local spots and ${sn(d)} is on our list. Would you like to see yours? Just reply no if not, no worries!`
 ];
-const opener = d => pk(OPEN, d)(d);
-// 返事のあと：話を聞く → お客さんの来かた → 大変なところ（売り込みはしない）
+const opener = d => pk(OPEN, d)(d) + SIG();
+// 返事が来たあと：サンプル作りに必要なことを1つずつ聞く
 const LADDER = [
-  { t: 'Ask how they started', m: d => pk([`That's awesome! How did you get started with it?`, `Oh nice! What made you want to open your own place?`], d, '1') },
-  { t: 'Ask how customers find them', m: d => pk([`That's really cool. How do most new customers find you these days? Word of mouth, Facebook, Google?`, `Love that. Where do most of your new customers come from, mostly word of mouth?`], d, '2') },
-  { t: 'Ask what is hard', m: d => pk([`What's the hardest part of running the place right now?`, `Is there anything that takes up way too much of your time running the shop?`], d, '3') }
+  { t: 'They said yes → ask what to show', m: d => pk([`Awesome! What would you want people to see first: your menu or services, photos, opening hours, or how to book?`, `Great! What's the most important thing customers ask you about? We'll put that front and center.`], d, '1') },
+  { t: 'Ask for photos / their vibe', m: d => pk([`Perfect. Is it OK if Sora uses the photos from your Facebook page? Any colours or style you like?`, `Got it! Can Sora use the pictures on your Facebook page for the sample?`], d, '2') },
+  { t: 'Sample is ready → share it', m: d => `Here's the sample Sora made for ${sn(d)}! What do you think? Happy to change anything.` }
 ];
 const QUICK = [
-  { q: '"How can I help?" / "What do you want?"', m: d => `Haha nothing to buy, don't worry! My friend Sora is a student from Japan who's really into small local shops in Windsor, so I'm saying hi for them. What do people love most about ${sn(d)}?` },
-  { q: 'Only an auto-reply', m: d => `Thanks! No rush at all. Just curious, how long have you been open?` },
-  { q: 'Something sad (closing, hard times)', m: d => `That sounds really tough, I had no idea. Glad you kept going though! How are things now?` },
-  { q: '"Come visit!"', m: d => `That sounds amazing! I'll tell Sora, thanks so much!` },
-  { q: 'Wrap up the chat', m: d => `Thanks so much for chatting! Have a great holiday season 😊` }
+  { q: '"How much?" / "What\'s the catch?"', m: d => `The sample is totally free, no catch! If you like it and want it live, Sora will tell you the price then, and you can decide. No pressure at all.` },
+  { q: '"Who is Sora?"', m: d => `Sora is a student from Japan studying in Windsor who builds websites. I'm a friend helping out! You can email Sora anytime too.` + SIG() },
+  { q: '"We already have a website"', m: d => `Oh nice, sorry we missed that! Thanks for letting us know, have a great day 😊` },
+  { q: 'Only an auto-reply', m: d => `Thanks! No rush at all. Whenever you have a sec, would a free sample homepage for ${sn(d)} be useful?` },
+  { q: '"No" / not interested', m: d => `No problem at all, we won't message again. Have a great day! 😊` }
 ];
-// Web の話は、相手が Web・SNS・お客さん集めの話をした時だけ（ここで初めて署名をつける：カナダの法律）
-const WEB = d => `By the way, my friend Sora is learning web design and makes free sample websites for local shops, just for practice. If you're curious what one could look like for ${sn(d)}, Sora would be happy to make one. No pressure at all! If you'd rather not hear about it, just say no.` + (INFO.sig ? `\n${INFO.sig}` : '');
-const NUDGE = d => `Hi again! Just checking in 🙂 No rush at all. How long has ${sn(d)} been around?`;
+const WEB = d => `Just so you know, the sample is free and there's no obligation. Want Sora to make one for ${sn(d)}?` + SIG();
+const NUDGE = d => `Hi again! Just checking if you saw my message 🙂 Happy to make ${sn(d)} a free sample homepage. No reply needed if you're not interested!`;
 window.getMore = async (manual) => {
   const { data, error } = await sb.rpc('hx_claim');
   if (error) { $('#dmsg').textContent = 'Could not get more: ' + error.message; return; }
@@ -177,7 +183,7 @@ window.openChat = id => {
     html += nextT ? `<div class="mut">${esc(nextT.t)}</div>${sendBox(d, nextT.m(d), 'cmsg')}<button class="ok" onclick="chatSent(${id},'${esc(nextT.t)}',1)">Sent ✅</button>`
                   : `<div class="mut">You've heard their story 🙌 If they talked about customers, Facebook, Google or a website, send the Web message below. Otherwise wrap up.</div>`;
     html += `<details><summary><b>Other replies</b></summary>${QUICK.map((x, i) => `<div class="card"><b>${esc(x.q)}</b><div class="mut">${esc(x.m(d))}</div><button class="sec" onclick="useQuick(${id},${i})">Use this</button></div>`).join('')}</details>
-      <details><summary><b>🌐 They talked about website / customers / social media</b></summary><div class="mut">${esc(WEB(d))}</div><button class="sec" onclick="useWeb(${id})">Use this</button><p class="mut">After this, tell Sora — Sora takes it from here.</p></details>`;
+      <details><summary><b>🌐 They seem unsure → remind it’s free</b></summary><div class="mut">${esc(WEB(d))}</div><button class="sec" onclick="useWeb(${id})">Use this</button><p class="mut">After this, tell Sora — Sora takes it from here.</p></details>`;
   } else if (!d.nudged && ago(d.done_at) >= 7) {
     html += `<p><b>No reply in a week — nudge once:</b></p>${sendBox(d, NUDGE(d), 'cmsg')}<button class="ok" onclick="chatSent(${id},'nudge',0,true)">Sent ✅</button>`;
   }
