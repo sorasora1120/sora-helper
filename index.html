@@ -114,12 +114,14 @@ window.openIt = id => {
   $('#cur').innerHTML = `<div class="mut">${left} left</div><h2>${esc(d.shop)} <span class="pill">${esc(d.town)}</span></h2>
    <textarea id="msg">${esc(full(d))}</textarea>
    <a class="btn" style="display:block;text-align:center;font-size:18px;padding:14px" href="${esc(d.url)}" target="_blank" rel="noopener" onclick="copyMsg()">1. Copy & open Messenger</a>
-   <p class="mut">Paste in Messenger, send, then come back:</p>
+   <a class="btn sec" style="display:block;text-align:center;padding:12px;margin-top:8px" href="${esc(fbUrl(d))}" target="_blank" rel="noopener" onclick="copyMsg()">or: Copy & open their Facebook page</a>
+   <p class="mut">On their Facebook page, tap <b>Message</b>. Paste, send, then come back:</p>
    <button class="ok" style="width:100%;font-size:18px;padding:14px" onclick="markIt(${id},'sent')">2. Sent ✅ → next shop</button>
    <div><button class="sec" onclick="markIt(${id},'failed')">Couldn't send</button><button class="sec" onclick="markIt(${id},'skipped')">Skip</button><button class="sec" onclick="closeCur()">Stop for now</button></div>
    <p id="cpm" class="mut"></p>`;
   $('#cur').scrollIntoView({ behavior: 'smooth' });
 };
+const fbUrl = d => { const p = (d.page || '').trim(); if (!p) return d.url; return /^https?:\/\//.test(p) ? p : 'https://www.facebook.com/' + p.replace(/^(www\.)?facebook\.com\//, ''); };
 window.closeCur = () => $('#cur').classList.add('hide');
 window.copyMsg = () => {
   const a = $('#msg'), t = a.value;
