@@ -26,11 +26,15 @@ pre{white-space:pre-wrap;background:#f3f4f8;padding:10px;border-radius:10px;font
 <div id="app" class="hide">
  <div class="tabs"><button id="t-dm" class="on" onclick="tab('dm')">Windsor · DMs</button><button id="t-visit" onclick="tab('visit')">Rosenheim · Visits</button></div>
  <section id="s-dm">
+  <div class="tabs"><button id="m-send" class="on" onclick="mode('send')">To send</button><button id="m-chat" onclick="mode('chat')">Chats <span id="n-rep"></span></button></div>
+  <div id="sendbox">
   <div class="card"><div class="stat"><div><b id="n-today">–</b>sent today</div><div><b id="n-total">–</b>sent total</div><div><b id="n-left">–</b>to do</div><div><b id="n-pool">–</b>waiting</div></div>
    <p id="dmsg" class="mut"></p>
    <button id="startbtn" onclick="startRun()">▶ Start sending</button> <button class="sec" onclick="getMore(true)">Get more</button>
-   <p class="mut">Send from <b>your own</b> Facebook account. Each message says you're sending it for your friend Sora. Max <span id="cap">25</span> a day so Facebook doesn't block you, only in Windsor daytime (9:00–20:00 there = 15:00–02:00 in Germany). Works even when Sora's PC is off.</p></div>
+   <p class="mut"><b>How it works:</b> first just say hi and ask one easy question — <b>no selling</b>. When they reply, paste the reply in <b>Chats</b> and the app gives you the next message. Send from <b>your own</b> Facebook. Max <span id="cap">25</span> new shops a day so Facebook doesn't block you. Works even when Sora's PC is off.</p></div>
   <div id="cur" class="card hide"></div><div id="list"></div>
+  </div>
+  <div id="chatbox" class="hide"><div id="chat1" class="card hide"></div><div id="chats"></div></div>
  </section>
  <section id="s-visit" class="hide">
   <div class="card"><h2>Rosenheim — visit in person</h2>
@@ -64,7 +68,7 @@ async function start(){
   const { data: me } = await sb.from('hx_helpers').select('email,name').maybeSingle();
   if (!me) { show(false); $('#lmsg').textContent = 'This account is not active. Ask Sora.'; return; }
   ME = me; $('#who').textContent = me.name; show(true);
-  await sb.rpc('hx_claim').then(r => { if (r.data === -1) $('#dmsg').textContent = '🌙 Outside Windsor daytime (9:00–20:00 Windsor). New messages unlock then.'; });
+  await sb.rpc('hx_claim');
   const { data: info } = await sb.from('hx_meta').select('v').eq('k', 'info').maybeSingle();
   INFO = (info && info.v) || {};
   if (INFO.cap) $('#cap').textContent = INFO.cap;
@@ -73,24 +77,43 @@ async function start(){
 }
 window.tab = t => { for (const x of ['dm','visit']) { $('#s-'+x).classList.toggle('hide', x !== t); $('#t-'+x).classList.toggle('on', x === t); } t === 'visit' ? loadVisits() : loadDM(); };
 const nm = () => ME.name.charAt(0).toUpperCase() + ME.name.slice(1);
-const full = d => {
-  const m = d.message;
-  if (/messaging for my friend Sora/.test(m.slice(0, 200))) return m;
-  const who = `I'm ${nm()}, messaging for my friend Sora.`;
-  const g = m.match(/^((?:Hi|Hello|Hey)(?: there)?,?[^!\n]{0,80}!)\s*/);
-  return g ? `${g[1]} ${who} ${m.slice(g[0].length)}` : `Hi! ${who}\n\n${m}`;
-};
-function windsorHour(){ return +new Date().toLocaleString('en-US', { timeZone: 'America/Toronto', hour: 'numeric', hour12: false }) % 24; }
+const hsh = t => { let h = 0; for (const c of t) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+const sn = d => (d.shop || '').split(/\s[-–|·(]\s?|,\s/)[0].trim() || d.shop;
+const pk = (arr, d, salt) => arr[hsh((d.shop || '') + (salt || '')) % arr.length];
+// 最初の文：あいさつ＋答えやすい質問1つ（売り込みなし）。お店ごとに言い回しを変える
+const OPEN = [
+  d => `Hey! I'm ${nm()}. My friend Sora, a student from Japan, has been getting to know small shops in Windsor and ${sn(d)} came up. Looks really cool! How long have you been open?`,
+  d => `Hi! I'm ${nm()}, saying hi for my friend Sora (a Japanese student who loves local Windsor spots). Just found ${sn(d)}. How long have you guys been around?`,
+  d => `Hey there! I'm ${nm()}. My friend Sora is a student from Japan who's into local businesses in Windsor, and ${sn(d)} caught our eye. Have you been open long?`
+];
+const opener = d => pk(OPEN, d)(d);
+// 返事のあと：話を聞く → お客さんの来かた → 大変なところ（売り込みはしない）
+const LADDER = [
+  { t: 'Ask how they started', m: d => pk([`That's awesome! How did you get started with it?`, `Oh nice! What made you want to open your own place?`], d, '1') },
+  { t: 'Ask how customers find them', m: d => pk([`That's really cool. How do most new customers find you these days? Word of mouth, Facebook, Google?`, `Love that. Where do most of your new customers come from, mostly word of mouth?`], d, '2') },
+  { t: 'Ask what is hard', m: d => pk([`What's the hardest part of running the place right now?`, `Is there anything that takes up way too much of your time running the shop?`], d, '3') }
+];
+const QUICK = [
+  { q: '"How can I help?" / "What do you want?"', m: d => `Haha nothing to buy, don't worry! My friend Sora is a student from Japan who's really into small local shops in Windsor, so I'm saying hi for them. What do people love most about ${sn(d)}?` },
+  { q: 'Only an auto-reply', m: d => `Thanks! No rush at all. Just curious, how long have you been open?` },
+  { q: 'Something sad (closing, hard times)', m: d => `That sounds really tough, I had no idea. Glad you kept going though! How are things now?` },
+  { q: '"Come visit!"', m: d => `That sounds amazing! I'll tell Sora, thanks so much!` },
+  { q: 'Wrap up the chat', m: d => `Thanks so much for chatting! Have a great holiday season 😊` }
+];
+// Web の話は、相手が Web・SNS・お客さん集めの話をした時だけ（ここで初めて署名をつける：カナダの法律）
+const WEB = d => `By the way, my friend Sora is learning web design and makes free sample websites for local shops, just for practice. If you're curious what one could look like for ${sn(d)}, Sora would be happy to make one. No pressure at all! If you'd rather not hear about it, just say no.` + (INFO.sig ? `\n${INFO.sig}` : '');
+const NUDGE = d => `Hi again! Just checking in 🙂 No rush at all. How long has ${sn(d)} been around?`;
 window.getMore = async (manual) => {
   const { data, error } = await sb.rpc('hx_claim');
   if (error) { $('#dmsg').textContent = 'Could not get more: ' + error.message; return; }
-  if (data === -1) $('#dmsg').textContent = '🌙 Outside Windsor daytime (9:00–20:00 Windsor). New messages unlock then.';
-  else if (manual && data === 0) $('#dmsg').textContent = 'You already have your messages for today (or none are waiting). 🙌';
+  if (manual && data === 0) $('#dmsg').textContent = 'You already have your shops for today (or none are waiting). 🙌';
   else $('#dmsg').textContent = '';
   await loadDM();
 };
+window.mode = m => { $('#sendbox').classList.toggle('hide', m !== 'send'); $('#chatbox').classList.toggle('hide', m !== 'chat');
+  $('#m-send').classList.toggle('on', m === 'send'); $('#m-chat').classList.toggle('on', m === 'chat'); if (m === 'chat') drawChats(); };
 async function loadDM(){
-  const { data, error } = await sb.from('hx_dm').select('id,shop,town,url,message,status,done_at').order('id');
+  const { data, error } = await sb.from('hx_dm').select('id,shop,town,url,page,message,status,done_at,reply,replied_at,q,log,closed,nudged').order('id');
   if (error) { $('#list').innerHTML = `<div class="card">${esc(error.message)}</div>`; return; }
   DM = data || [];
   const { data: pool } = await sb.rpc('hx_pool');
@@ -101,34 +124,84 @@ async function loadDM(){
   $('#n-total').textContent = sent.length;
   const todo = DM.filter(d => d.status === 'todo');
   $('#n-left').textContent = todo.length;
+  const rep = sent.filter(d => d.reply && !d.closed).length;
+  $('#n-rep').textContent = rep ? `(${rep} 💬)` : '';
   $('#startbtn').classList.toggle('hide', !todo.length);
   $('#list').innerHTML = todo.map(d => `<div class="card"><b>${esc(d.shop)}</b><span class="pill">${esc(d.town)}</span>
-    <div class="mut" style="margin-top:6px">${esc(d.message.slice(0,140))}…</div><button class="sec" onclick="openIt(${d.id})">Open</button></div>`).join('')
-    || `<div class="card mut">Nothing to send right now. ${windsorHour() >= 9 && windsorHour() < 20 ? 'Tap “Get more”.' : 'New ones unlock in Windsor daytime.'} 🙌</div>`;
+    <div class="mut" style="margin-top:6px">${esc(opener(d).slice(0,140))}…</div><button class="sec" onclick="openIt(${d.id})">Open</button></div>`).join('')
+    || `<div class="card mut">Nothing to send right now. Tap “Get more”. 🙌</div>`;
+  if (!$('#chatbox').classList.contains('hide')) drawChats();
 }
 window.startRun = () => { const t = DM.find(d => d.status === 'todo'); if (t) openIt(t.id); };
+const fbUrl = d => { const p = (d.page || '').trim(); if (!p) return d.url; return /^https?:\/\//.test(p) ? p : 'https://www.facebook.com/' + p.replace(/^(www\.)?facebook\.com\//, ''); };
+const sendBox = (d, text, id) => `<textarea id="${id}">${esc(text)}</textarea>
+   <a class="btn" style="display:block;text-align:center;font-size:18px;padding:14px" href="${esc(fbUrl(d))}" target="_blank" rel="noopener" onclick="copyMsg('${id}')">Copy & open their Facebook page</a>
+   <p class="mut">On their page tap <b>Message</b>, paste, send. (<a href="${esc(d.url)}" target="_blank" rel="noopener" onclick="copyMsg('${id}')">or open in Messenger</a>)</p>`;
 window.openIt = id => {
   const d = DM.find(x => x.id === id); if (!d) return;
   const left = DM.filter(x => x.status === 'todo').length;
   $('#cur').classList.remove('hide');
   $('#cur').innerHTML = `<div class="mut">${left} left</div><h2>${esc(d.shop)} <span class="pill">${esc(d.town)}</span></h2>
-   <textarea id="msg">${esc(full(d))}</textarea>
-   <a class="btn" style="display:block;text-align:center;font-size:18px;padding:14px" href="${esc(d.url)}" target="_blank" rel="noopener" onclick="copyMsg()">1. Copy & open Messenger</a>
-   <a class="btn sec" style="display:block;text-align:center;padding:12px;margin-top:8px" href="${esc(fbUrl(d))}" target="_blank" rel="noopener" onclick="copyMsg()">or: Copy & open their Facebook page</a>
-   <p class="mut">On their Facebook page, tap <b>Message</b>. Paste, send, then come back:</p>
-   <button class="ok" style="width:100%;font-size:18px;padding:14px" onclick="markIt(${id},'sent')">2. Sent ✅ → next shop</button>
+   ${sendBox(d, opener(d), 'msg')}
+   <button class="ok" style="width:100%;font-size:18px;padding:14px" onclick="markIt(${id},'sent')">Sent ✅ → next shop</button>
    <div><button class="sec" onclick="markIt(${id},'failed')">Couldn't send</button><button class="sec" onclick="markIt(${id},'skipped')">Skip</button><button class="sec" onclick="closeCur()">Stop for now</button></div>
    <p id="cpm" class="mut"></p>`;
   $('#cur').scrollIntoView({ behavior: 'smooth' });
 };
-const fbUrl = d => { const p = (d.page || '').trim(); if (!p) return d.url; return /^https?:\/\//.test(p) ? p : 'https://www.facebook.com/' + p.replace(/^(www\.)?facebook\.com\//, ''); };
 window.closeCur = () => $('#cur').classList.add('hide');
-window.copyMsg = () => {
-  const a = $('#msg'), t = a.value;
+window.copyMsg = (id) => {
+  const a = $('#' + (id || 'msg')), t = a.value;
   try { a.focus(); a.select(); a.setSelectionRange(0, t.length); document.execCommand('copy'); } catch (e) {}
   if (navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {});
-  a.blur(); $('#cpm').textContent = 'Copied ✅ — paste it in Messenger.';
+  a.blur(); const c = $('#cpm') || $('#cpc'); if (c) c.textContent = 'Copied ✅ — paste it in the chat.';
 };
+// ---------- Chats：送ったお店との会話 ----------
+const ago = t => t ? Math.floor((Date.now() - new Date(t)) / 864e5) : 0;
+function drawChats(){
+  const sent = DM.filter(d => d.status === 'sent' && !d.closed);
+  const rank = d => d.reply ? 0 : (!d.nudged && ago(d.done_at) >= 7) ? 1 : 2;
+  sent.sort((a, b) => rank(a) - rank(b) || (b.replied_at || b.done_at || '').localeCompare(a.replied_at || a.done_at || ''));
+  $('#chats').innerHTML = sent.map(d => `<div class="card"><b>${esc(d.shop)}</b> ${d.reply ? '<span class="pill">replied 💬</span>' : (!d.nudged && ago(d.done_at) >= 7) ? '<span class="pill">no reply in a week → nudge once</span>' : `<span class="mut">sent ${ago(d.done_at)}d ago</span>`}
+    ${d.reply ? `<div class="mut" style="margin-top:6px">“${esc(d.reply.slice(-140))}”</div>` : ''}<button class="sec" onclick="openChat(${d.id})">Open</button></div>`).join('')
+    || '<div class="card mut">No chats yet. Send some first messages. 🙂</div>';
+}
+window.openChat = id => {
+  const d = DM.find(x => x.id === id); if (!d) return;
+  const q = d.q || 0, log = d.log || [];
+  const nextT = q < LADDER.length ? LADDER[q] : null;
+  let html = `<h2>${esc(d.shop)}</h2><div class="mut">${log.map(x => esc(x)).join('<br>') || 'First message sent ' + ago(d.done_at) + 'd ago'}</div>
+   <p><b>1. Paste what they wrote</b></p><textarea id="rep" placeholder="Paste their reply here"></textarea>
+   <button onclick="saveReply(${id})">Save reply</button>`;
+  if (d.reply) {
+    html += `<p><b>2. Send next</b> (react to what they said in one line first, then:)</p>`;
+    html += nextT ? `<div class="mut">${esc(nextT.t)}</div>${sendBox(d, nextT.m(d), 'cmsg')}<button class="ok" onclick="chatSent(${id},'${esc(nextT.t)}',1)">Sent ✅</button>`
+                  : `<div class="mut">You've heard their story 🙌 If they talked about customers, Facebook, Google or a website, send the Web message below. Otherwise wrap up.</div>`;
+    html += `<details><summary><b>Other replies</b></summary>${QUICK.map((x, i) => `<div class="card"><b>${esc(x.q)}</b><div class="mut">${esc(x.m(d))}</div><button class="sec" onclick="useQuick(${id},${i})">Use this</button></div>`).join('')}</details>
+      <details><summary><b>🌐 They talked about website / customers / social media</b></summary><div class="mut">${esc(WEB(d))}</div><button class="sec" onclick="useWeb(${id})">Use this</button><p class="mut">After this, tell Sora — Sora takes it from here.</p></details>`;
+  } else if (!d.nudged && ago(d.done_at) >= 7) {
+    html += `<p><b>No reply in a week — nudge once:</b></p>${sendBox(d, NUDGE(d), 'cmsg')}<button class="ok" onclick="chatSent(${id},'nudge',0,true)">Sent ✅</button>`;
+  }
+  html += `<p id="cpc" class="mut"></p><div><button class="sec" onclick="endChat(${id})">End chat</button><button class="sec" onclick="$('#chat1').classList.add('hide')">Close</button></div>`;
+  $('#chat1').innerHTML = html; $('#chat1').classList.remove('hide'); $('#chat1').scrollIntoView({ behavior: 'smooth' });
+};
+const stamp = () => new Date().toISOString().slice(0, 16).replace('T', ' ');
+async function upd(id, patch){ const { error } = await sb.from('hx_dm').update(patch).eq('id', id); if (error) { alert(error.message); return false; } return true; }
+window.saveReply = async id => {
+  const t = $('#rep').value.trim(); if (!t) return;
+  const d = DM.find(x => x.id === id);
+  if (await upd(id, { reply: ((d.reply ? d.reply + '\n---\n' : '') + t).slice(-4000), replied_at: new Date().toISOString(), reply_synced: false, log: (d.log || []).concat(stamp() + ' they: ' + t.slice(0, 200)) })) { await loadDM(); openChat(id); }
+};
+window.chatSent = async (id, what, step, nudge) => {
+  const d = DM.find(x => x.id === id);
+  const patch = { log: (d.log || []).concat(stamp() + ' you: ' + what) };
+  if (step) patch.q = (d.q || 0) + 1;
+  if (nudge) patch.nudged = true;
+  if (await upd(id, patch)) { await loadDM(); openChat(id); }
+};
+window.useQuick = (id, i) => { const d = DM.find(x => x.id === id); showOne(d, QUICK[i].m(d), QUICK[i].q); };
+window.useWeb = id => { const d = DM.find(x => x.id === id); showOne(d, WEB(d), 'web intro'); };
+function showOne(d, text, what){ $('#chat1').insertAdjacentHTML('beforeend', `<div class="card">${sendBox(d, text, 'c' + Date.now())}<button class="ok" onclick="chatSent(${d.id},'${esc(what).replace(/'/g, '')}',0)">Sent ✅</button></div>`); }
+window.endChat = async id => { if (await upd(id, { closed: true })) { $('#chat1').classList.add('hide'); await loadDM(); } };
 window.markIt = async (id, status) => {
   const { error } = await sb.from('hx_dm').update({ status, done_at: new Date().toISOString(), synced: false }).eq('id', id);
   if (error) { alert(error.message); return; }
