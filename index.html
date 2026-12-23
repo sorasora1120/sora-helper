@@ -49,9 +49,9 @@ pre{white-space:pre-wrap;background:#f3f4f8;padding:10px;border-radius:10px;font
 </main>
 <script>
 // 古いページがスマホに残らないように、新しい版があれば自動で読み直す
-(function(){var V="2026-12-23a";window.APPV=V;fetch(location.pathname+"?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.text()}).then(function(t){var m=t.match(/APPV-([0-9a-z-]+)/);if(m&&m[1]!==V&&!/[?&]v=/.test(location.search)){location.replace(location.pathname+"?v="+m[1])}}).catch(function(){})})();
+(function(){var V="2026-12-23b";window.APPV=V;fetch(location.pathname+"?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.text()}).then(function(t){var m=t.match(/APPV-([0-9a-z-]+)/);if(m&&m[1]!==V&&!/[?&]v=/.test(location.search)){location.replace(location.pathname+"?v="+m[1])}}).catch(function(){})})();
 </script>
-<!-- APPV-2026-12-23a -->
+<!-- APPV-2026-12-23b -->
 <script type="module">
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 // 公開してよい鍵（publishable）。データはログインした友達の分だけ見える（Supabase の行の権限で守っている）。
@@ -89,25 +89,25 @@ const pk = (arr, d, salt) => arr[hsh((d.shop || '') + (salt || '')) % arr.length
 // 売り込みを含むのでカナダの法律（CASL）のため、最後に1行だけ連絡先と「no で止める」をつける
 const SIG = () => INFO.sig ? `\n${INFO.sig}` : '';
 const OPEN = [
-  d => `Hi! I'm ${nm()}, I work with my friend Sora, a student in Windsor who builds websites for local shops. Sora would love to make a free sample homepage for ${sn(d)}. Want to see one? If not, just say no and we won't message again 🙂`,
-  d => `Hey! ${nm()} here. My friend Sora and I help local Windsor shops get online, and Sora builds the websites. We'd love to make ${sn(d)} a free sample homepage, no strings attached. Interested? A simple "no" is totally fine too.`,
-  d => `Hi there! I'm ${nm()}, teaming up with my friend Sora (a student web designer in Windsor). We're making free sample websites for a few local spots and ${sn(d)} is on our list. Would you like to see yours? Just reply no if not, no worries!`
+  d => `Hi! I'm ${nm()}. A friend and I make websites for local shops in Windsor, and we'd love to make ${sn(d)} a free sample homepage. Want to see one? If not, just say no and we won't message again 🙂`,
+  d => `Hey! ${nm()} here. My friend and I help local Windsor shops get online. Could we make ${sn(d)} a free sample homepage, no strings attached? A simple "no" is totally fine too.`,
+  d => `Hi there! I'm ${nm()}. We're making free sample websites for a few local spots in Windsor and ${sn(d)} is on our list. Would you like to see yours? Just reply no if not, no worries!`
 ];
 const opener = d => pk(OPEN, d)(d) + SIG();
 // 返事が来たあと：サンプル作りに必要なことを1つずつ聞く
 const LADDER = [
-  { t: 'They said yes → ask what to show', m: d => pk([`Awesome! What would you want people to see first: your menu or services, photos, opening hours, or how to book?`, `Great! What's the most important thing customers ask you about? We'll put that front and center.`], d, '1') },
-  { t: 'Ask for photos / their vibe', m: d => pk([`Perfect. Is it OK if Sora uses the photos from your Facebook page? Any colours or style you like?`, `Got it! Can Sora use the pictures on your Facebook page for the sample?`], d, '2') },
-  { t: 'Sample is ready → share it', m: d => `Here's the sample Sora made for ${sn(d)}! What do you think? Happy to change anything.` }
+  { t: 'They said yes → ask what to show', m: d => pk([`Awesome! What should people see first: your menu or services, photos, opening hours, or how to book?`, `Great! What's the most important thing customers ask you about? We'll put that front and center.`], d, '1') },
+  { t: 'Ask for photos / their vibe', m: d => pk([`Perfect. Is it OK if we use the photos from your Facebook page? Any colours or style you like?`, `Got it! Can we use the pictures on your Facebook page for the sample?`], d, '2') },
+  { t: 'Sample is ready → share it', m: d => `Here's the sample we made for ${sn(d)}! What do you think? Happy to change anything.` }
 ];
 const QUICK = [
-  { q: '"How much?" / "What\'s the catch?"', m: d => `The sample is totally free, no catch! If you like it and want it live, Sora will tell you the price then, and you can decide. No pressure at all.` },
-  { q: '"Who is Sora?"', m: d => `Sora is a student from Japan studying in Windsor who builds websites. I'm a friend helping out! You can email Sora anytime too.` + SIG() },
+  { q: '"How much?" / "What\'s the catch?"', m: d => `The sample is totally free, no catch! If you like it and want it live, we'll tell you the price then, and you can decide. No pressure at all.` },
+  { q: '"Who is Sora?"', m: d => `My friend Sora, a student in Windsor, builds the sites. I'm helping out!` + SIG() },
   { q: '"We already have a website"', m: d => `Oh nice, sorry we missed that! Thanks for letting us know, have a great day 😊` },
   { q: 'Only an auto-reply', m: d => `Thanks! No rush at all. Whenever you have a sec, would a free sample homepage for ${sn(d)} be useful?` },
   { q: '"No" / not interested', m: d => `No problem at all, we won't message again. Have a great day! 😊` }
 ];
-const WEB = d => `Just so you know, the sample is free and there's no obligation. Want Sora to make one for ${sn(d)}?` + SIG();
+const WEB = d => `Just so you know, the sample is free and there's no obligation. Want us to make one for ${sn(d)}?` + SIG();
 const NUDGE = d => `Hi again! Just checking if you saw my message 🙂 Happy to make ${sn(d)} a free sample homepage. No reply needed if you're not interested!`;
 window.getMore = async (manual) => {
   const { data, error } = await sb.rpc('hx_claim');
